@@ -4,7 +4,6 @@ import { z } from "zod";
 
 const groq = createGroq({ apiKey: process.env.GROQ_API_KEY });
 
-// O fato: por enquanto fixo. Depois virá do banco.
 const fato = {
   numeroOS: 48217,
   horasDeAtraso: 26,
@@ -12,21 +11,36 @@ const fato = {
   tecnicoSugerido: { nome: "Ana", osAbertas: 2 },
 };
 
-// O formato que a IA é obrigada a devolver.
 const cartaoSchema = z.object({
   titulo: z.string(),
   explicacao: z.string(),
 });
 
-export async function GET() {
-  const { output } = await generateText({
-    model: groq("openai/gpt-oss-120b"),
-    output: Output.object({ schema: cartaoSchema }),
-    system:
-      "Você escreve avisos curtos para o gestor de uma equipe técnica. " +
-      "Use só os dados recebidos e não invente números.",
-    prompt: JSON.stringify(fato),
-  });
+type Cartao = z.infer<typeof cartaoSchema>;
 
-  return Response.json({ fato, cartao: output });
+// Plano B: o código monta o cartão sozinho, sem IA.
+function textoPadrao(dados: typeof fato): Cartao {
+  const { tecnicoAtual, tecnicoSugerido } = dados;
+  return {
+    titulo: `OS ${dados.numeroOS} está ${dados.horasDeAtraso} h atrasada`,
+    explicacao: `${tecnicoAtual.nome} tem ${tecnicoAtual.osAbertas} OS abertas. ${tecnicoSugerido.nome} tem ${tecnicoSugerido.osAbertas}.`,
+  };
+}
+
+export async function GET() {
+  try {
+    const { output } = await generateText({
+      model: groq("openai/gpt-oss-120b"),
+      output: Output.object({ schema: cartaoSchema }),
+      system:
+        "Você escreve avisos curtos para o gestor de uma equipe técnica. " +
+        "Use só os dados recebidos e não invente números.",
+      prompt: JSON.stringify(fato),
+    });
+
+    return Response.json({ fato, cartao: output, origem: "ia" });
+  } catch (error) {
+    console.error(error);
+    return Response.json({ fato, cartao: textoPadrao(fato), origem: "texto-padrao" });
+  }
 }
