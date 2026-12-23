@@ -42,6 +42,7 @@ Sou dev full stack (TypeScript, React, Next.js, Node, PostgreSQL). Já pratiquei
 - Dados sempre fictícios.
 - Não altere `app/api/aula`, `app/api/AssistentePabloCruz` nem a página inicial.
 - Um commit por passo, no formato `feat(agnis): ...`.
+- A cada passo, atualize `app/api/agnis/EXPLICACAO.md`: a linha do passo na tabela "Evolução" e a explicação, parte por parte, de cada arquivo novo ou alterado. Entra no mesmo commit do passo.
 
 ## Passo atual
 

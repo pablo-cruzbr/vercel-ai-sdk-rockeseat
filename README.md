@@ -29,6 +29,7 @@ Três regras valem em todos os níveis:
 - **Guia de estudo:** [.claude/skills/mini-agnis/SKILL.md](.claude/skills/mini-agnis/SKILL.md). Também é uma skill do Claude Code, carregada ao trabalhar na Agnis.
 - **Progresso visual:** [Mini Agnis em 19 passos](https://claude.ai/artifact/49rGjvye6eGAii57z2AdYD)
 - **Código:** [app/api/agnis/route.ts](app/api/agnis/route.ts)
+- **Explicação do código:** [app/api/agnis/EXPLICACAO.md](app/api/agnis/EXPLICACAO.md), atualizada a cada passo
 
 ### Andamento
 
