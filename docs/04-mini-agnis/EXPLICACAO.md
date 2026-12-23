@@ -8,6 +8,7 @@ Explicação do código da Agnis, parte por parte. Este arquivo é atualizado a 
   - [lib/agnis/osForaDoPrazo.test.ts](../../lib/agnis/osForaDoPrazo.test.ts): os testes da regra
   - [app/(04-mini-agnis)/api/agnis/route.ts](<../../app/(04-mini-agnis)/api/agnis/route.ts>): um cartão para cada OS atrasada
   - [app/(04-mini-agnis)/api/agnis/atrasadas/route.ts](<../../app/(04-mini-agnis)/api/agnis/atrasadas/route.ts>): rota de conferência da regra, sem IA
+  - [app/(04-mini-agnis)/agnis/page.tsx](<../../app/(04-mini-agnis)/agnis/page.tsx>): a página `/agnis`, que mostra os cartões
 
 ### Onde fica cada arquivo
 
@@ -24,7 +25,9 @@ A regra de prazo fica em `lib/agnis/` porque não é rota nem página: é códig
 | 1 | A rota manda um fato fixo para a IA e recebe `titulo` e `explicacao` com `Output.object` | `fd1297b` |
 | 2 | Se a IA falhar, o `catch` devolve um cartão montado pelo código (`textoPadrao`) e o campo `origem` diz quem escreveu | `db81278` |
 | 3 | O fato fixo sai. Uma lista de 6 OS fictícias passa pela função `osForaDoPrazo`, e a rota gera um cartão para cada OS atrasada | `e998046` |
-| 4 | Vitest instalado e 4 testes do `osForaDoPrazo`: atrasada, no prazo, concluída e sem técnico. Nenhum chama a IA | este passo |
+| 4 | Vitest instalado e 4 testes do `osForaDoPrazo`: atrasada, no prazo, concluída e sem técnico. Nenhum chama a IA | `1cbabc6` |
+| — | Reorganização: cada projeto do repositório ganhou a sua pasta, e a Agnis foi para `app/(04-mini-agnis)/`. Os endereços não mudaram | `7887c4f` |
+| 5 | Página `/agnis` com um cartão para cada OS atrasada e os estados de carregando, erro e vazio | este passo |
 
 ### O que mudou do passo 2 para o 3
 
@@ -406,6 +409,140 @@ Sobre o `Promise.all`:
 - `Promise.all` espera **todas** terminarem e devolve os resultados na mesma ordem dos fatos.
 - Com 2 OS, as chamadas rodam **em paralelo**: a rota leva o tempo da chamada mais lenta, e não a soma das duas.
 - O `Promise.all` falharia inteiro se uma promessa desse erro. Aqui isso não acontece, porque cada `gerarCartao` tem o próprio `try/catch` e sempre devolve um cartão.
+
+---
+
+## `app/(04-mini-agnis)/agnis/page.tsx`: a tela dos cartões
+
+A página só **mostra** o que a rota devolve. Ela não calcula atraso nem chama a IA: pede os cartões para `/api/agnis` e desenha cada um. Assim, a regra e a chave da Groq continuam no servidor.
+
+### Onde a página fica
+
+O arquivo fica em `app/(04-mini-agnis)/agnis/page.tsx` e responde em `/agnis`.
+
+No começo, ele foi criado em `app/api/agnis/page.tsx`, ao lado do `route.ts`. **Isso não funciona:** o Next não deixa um `page` e um `route` na mesma pasta, porque os dois disputariam o mesmo endereço. Uma regra prática:
+
+- pastas com `api/` guardam rotas que devolvem dados (`route.ts`);
+- as outras guardam páginas (`page.tsx`).
+
+### 1. `"use client"` e o tipo `Item`
+
+```tsx
+"use client";
+
+import { useEffect, useState } from "react";
+
+type Item = {
+  fato: { numeroOS: number; horasDeAtraso: number };
+  cartao: { titulo: string; explicacao: string };
+  origem: "ia" | "texto-padrao";
+};
+```
+
+- No App Router, os componentes rodam **no servidor** por padrão. `"use client"` faz este componente rodar **no navegador**, o que é necessário para usar `useState` e `useEffect`.
+- `Item` descreve um elemento da lista que a rota devolve. Ele só declara os campos que a tela usa: o fato tem mais campos, mas a página não precisa deles.
+- `origem: "ia" | "texto-padrao"` diz à tela que só existem esses dois valores.
+
+### 2. Os estados
+
+```tsx
+// null = ainda carregando
+const [itens, setItens] = useState<Item[] | null>(null);
+const [erro, setErro] = useState(false);
+```
+
+A tela tem 4 situações, e cada uma aparece de um jeito:
+
+| Situação | Como o código sabe | O que a pessoa vê |
+| --- | --- | --- |
+| Carregando | `itens === null` | "A Agnis está escrevendo os avisos..." |
+| Erro | `erro === true` | "Não foi possível carregar os avisos. Tente de novo." |
+| Vazio | `itens.length === 0` | "Nenhuma OS atrasada. Tudo no prazo." |
+| Com cartões | `itens.length > 0` | um cartão para cada OS |
+
+O `null` separa **"ainda não chegou"** de **"chegou vazio"**. Se o valor inicial fosse `[]`, a página mostraria "Nenhuma OS atrasada" durante o carregamento, o que seria mentira.
+
+### 3. Buscar os cartões
+
+```tsx
+useEffect(() => {
+  async function carregar() {
+    try {
+      const resposta = await fetch("/api/agnis");
+      if (!resposta.ok) throw new Error(`HTTP ${resposta.status}`);
+      setItens(await resposta.json());
+    } catch (error) {
+      console.error(error);
+      setErro(true);
+    }
+  }
+  carregar();
+}, []);
+```
+
+- `useEffect` com `[]` no final roda **uma vez**, logo depois que a página aparece.
+- A função `carregar` é criada lá dentro porque a função passada ao `useEffect` não pode ser `async`.
+- **`if (!resposta.ok)` é importante:** o `fetch` só dá erro quando a rede falha. Se a rota devolver um 500, o `fetch` considera que deu certo. Essa linha transforma qualquer status fora de 2xx em erro, e o `catch` cuida dele.
+- O `console.error` fica no console do **navegador**, e não no terminal do `npm run dev`, porque este código roda no navegador.
+
+### 4. Os retornos antecipados
+
+```tsx
+if (erro) {
+  return <p className="p-8">Não foi possível carregar os avisos. Tente de novo.</p>;
+}
+
+if (itens === null) {
+  return <p className="p-8">A Agnis está escrevendo os avisos...</p>;
+}
+```
+
+Cada `if` encerra a função com uma tela diferente. Depois deles, o TypeScript sabe que `itens` é uma lista, e não `null`. Por isso o `itens.map` abaixo não precisa de verificação extra.
+
+### 5. Os cartões
+
+```tsx
+<main className="mx-auto w-full max-w-2xl space-y-4 p-8">
+  <h1 className="text-2xl font-bold">Agnis</h1>
+
+  {itens.length === 0 && <p>Nenhuma OS atrasada. Tudo no prazo.</p>}
+
+  {itens.map((item) => (
+    <article key={item.fato.numeroOS} className="rounded-lg border p-4">
+      <h2 className="font-semibold">{item.cartao.titulo}</h2>
+      <p className="mt-1 text-sm">{item.cartao.explicacao}</p>
+      <p className="mt-3 text-xs text-muted-foreground">
+        OS {item.fato.numeroOS} · {item.fato.horasDeAtraso} h de atraso ·{" "}
+        {item.origem === "ia" ? "escrito pela IA" : "texto padrão"}
+      </p>
+    </article>
+  ))}
+</main>
+```
+
+- `itens.map` transforma cada item em um `<article>`, que é o cartão.
+- `key={item.fato.numeroOS}` dá a cada cartão um identificador estável. O React usa isso para saber qual cartão é qual quando a lista muda. O índice da lista não serviria, porque muda quando um item sai.
+- A linha pequena no rodapé mostra **os números vindos do fato**, e não do texto da IA. Mesmo que a IA escrevesse um número errado na explicação, o número certo estaria logo abaixo. É a regra 2 aparecendo na tela.
+- "escrito pela IA" ou "texto padrão" deixa o gestor saber quem escreveu o aviso.
+- As classes são do Tailwind. `text-muted-foreground` é uma cor do tema do projeto, definida em `app/globals.css`.
+
+### O que a pessoa vê, em ordem
+
+```
+abre /agnis
+   ↓
+"A Agnis está escrevendo os avisos..."   (itens === null)
+   ↓
+fetch("/api/agnis") → o servidor chama a Groq para cada OS atrasada
+   ↓
+ chegou com status 2xx? ── não → mensagem de erro
+     │ sim
+     ↓
+ lista vazia? ── sim → "Nenhuma OS atrasada. Tudo no prazo."
+     │ não
+     ↓
+um cartão para a 48217 e outro para a 48218
+```
 
 ---
 
