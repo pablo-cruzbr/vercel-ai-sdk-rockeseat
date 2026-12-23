@@ -1,6 +1,6 @@
 # Frontend do Assistente — Como foi construído
 
-> Explicação do `app/page.tsx`: o chat do Alfred, assistente virtual do Pablo.
+> Explicação do `app/(02-assistente-portfolio)/page.tsx`: o chat do Alfred, assistente virtual do Pablo.
 > Você construiu esse arquivo. Aqui está o que cada parte faz e por quê.
 
 ---

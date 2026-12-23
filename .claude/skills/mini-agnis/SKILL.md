@@ -1,6 +1,6 @@
 ---
 name: mini-agnis
-description: Guia de estudo da Mini Agnis, assistente de IA para ordens de serviço. Use sempre que for ajudar em qualquer coisa da pasta app/api/agnis, da página /agnis ou da trilha de 19 passos da Mini Agnis.
+description: Guia de estudo da Mini Agnis, assistente de IA para ordens de serviço. Use sempre que for ajudar em qualquer coisa das pastas app/(04-mini-agnis) e lib/agnis, da página /agnis ou da trilha de 19 passos da Mini Agnis.
 ---
 
 # Mini Agnis: guia de estudo
@@ -40,9 +40,9 @@ Sou dev full stack (TypeScript, React, Next.js, Node, PostgreSQL). Já pratiquei
 - Se não tiver certeza de uma API, consulte a documentação em vez de adivinhar.
 - Groq como provedor, com a chave em `GROQ_API_KEY`, só no servidor.
 - Dados sempre fictícios.
-- Não altere `app/api/aula`, `app/api/AssistentePabloCruz` nem a página inicial.
+- Não altere os outros projetos do repositório: `app/(01-fundamentos)`, `app/(02-assistente-portfolio)` (inclui a página inicial) e `app/(03-gerador-de-posts)`.
 - Um commit por passo, no formato `feat(agnis): ...`.
-- A cada passo, atualize `app/api/agnis/EXPLICACAO.md`: a linha do passo na tabela "Evolução" e a explicação, parte por parte, de cada arquivo novo ou alterado. Entra no mesmo commit do passo.
+- A cada passo, atualize `docs/04-mini-agnis/EXPLICACAO.md`: a linha do passo na tabela "Evolução" e a explicação, parte por parte, de cada arquivo novo ou alterado. Entra no mesmo commit do passo.
 
 ## Passo atual
 

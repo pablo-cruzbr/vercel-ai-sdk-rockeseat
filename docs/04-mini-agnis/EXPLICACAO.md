@@ -2,12 +2,20 @@
 
 Explicação do código da Agnis, parte por parte. Este arquivo é atualizado a cada passo da trilha, para acompanhar a evolução e estudar.
 
-- Guia de estudo: [.claude/skills/mini-agnis/SKILL.md](../../../.claude/skills/mini-agnis/SKILL.md)
+- Guia de estudo: [.claude/skills/mini-agnis/SKILL.md](../../.claude/skills/mini-agnis/SKILL.md)
 - Código explicado aqui:
-  - [lib/agnis/osForaDoPrazo.ts](../../../lib/agnis/osForaDoPrazo.ts): os dados e a regra de prazo
-  - [lib/agnis/osForaDoPrazo.test.ts](../../../lib/agnis/osForaDoPrazo.test.ts): os testes da regra
-  - [app/api/agnis/route.ts](route.ts): um cartão para cada OS atrasada
-  - [app/api/agnis/atrasadas/route.ts](atrasadas/route.ts): rota de conferência da regra, sem IA
+  - [lib/agnis/osForaDoPrazo.ts](../../lib/agnis/osForaDoPrazo.ts): os dados e a regra de prazo
+  - [lib/agnis/osForaDoPrazo.test.ts](../../lib/agnis/osForaDoPrazo.test.ts): os testes da regra
+  - [app/(04-mini-agnis)/api/agnis/route.ts](<../../app/(04-mini-agnis)/api/agnis/route.ts>): um cartão para cada OS atrasada
+  - [app/(04-mini-agnis)/api/agnis/atrasadas/route.ts](<../../app/(04-mini-agnis)/api/agnis/atrasadas/route.ts>): rota de conferência da regra, sem IA
+
+### Onde fica cada arquivo
+
+O repositório reúne 4 projetos de estudo. A Agnis é o quarto e mora em `app/(04-mini-agnis)/`.
+
+Uma pasta entre parênteses é um **grupo de rotas** do Next.js: ela organiza os arquivos, mas **não entra no endereço**. Por isso, `app/(04-mini-agnis)/api/agnis/route.ts` continua respondendo em `/api/agnis`, e `app/(04-mini-agnis)/agnis/page.tsx` responde em `/agnis`.
+
+A regra de prazo fica em `lib/agnis/` porque não é rota nem página: é código comum, que as rotas e os testes importam com `@/lib/agnis/...`.
 
 ## Evolução
 
@@ -241,7 +249,7 @@ Isso mostra que os testes dependem de verdade da regra.
 
 ---
 
-## `app/api/agnis/atrasadas/route.ts`: conferir a regra
+## `app/(04-mini-agnis)/api/agnis/atrasadas/route.ts`: conferir a regra
 
 ```ts
 import { ordens, osForaDoPrazo } from "@/lib/agnis/osForaDoPrazo";
@@ -258,7 +266,7 @@ export async function GET() {
 
 ---
 
-## `app/api/agnis/route.ts`, parte por parte
+## `app/(04-mini-agnis)/api/agnis/route.ts`, parte por parte
 
 ### 1. Imports
 

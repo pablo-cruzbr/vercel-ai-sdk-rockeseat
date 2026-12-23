@@ -17,6 +17,35 @@ Repositório de testes e aprendizados sobre IA aplicada com Next.js (App Router)
 
 ---
 
+## 🗂️ Projetos
+
+Este é um laboratório de estudo de IA e LLMs, do zero ao avançado. Cada projeto tem a sua pasta, numerada na ordem do estudo:
+
+| # | Projeto | O que pratica | Código | Endereços | Documentação |
+| --- | --- | --- | --- | --- | --- |
+| 01 | **Fundamentos do AI SDK** | `generateText`, saída estruturada e chat com streaming | [app/(01-fundamentos)](<app/(01-fundamentos)>) | `/api/aula/example`, `/api/aula/forum`, `/api/aula/chat` | [AULA.md](docs/01-fundamentos/AULA.md) |
+| 02 | **Assistente do portfólio** | Chat com `useChat`, contexto fixo no `system` e markdown | [app/(02-assistente-portfolio)](<app/(02-assistente-portfolio)>) | `/` e `/api/AssistentePabloCruz` | [Assistente.md](docs/02-assistente-portfolio/Assistente.md) e [Frontend.md](docs/02-assistente-portfolio/Frontend.md) |
+| 03 | **Gerador de posts** | Ler perfil e repositórios do GitHub e escrever posts. A tela antiga deu lugar ao assistente, e só o backend ficou | [app/(03-gerador-de-posts)](<app/(03-gerador-de-posts)>) | `/api/github`, `/api/repos`, `/api/posts` | sem documentação |
+| 04 | **Mini Agnis** | Fatos no código e texto pela IA, plano B, regra testada e tela | [app/(04-mini-agnis)](<app/(04-mini-agnis)>) e [lib/agnis](lib/agnis) | `/agnis`, `/api/agnis`, `/api/agnis/atrasadas` | [EXPLICACAO.md](docs/04-mini-agnis/EXPLICACAO.md) |
+
+### Como as pastas funcionam
+
+```
+app/
+├── (01-fundamentos)/
+├── (02-assistente-portfolio)/   ← inclui a página inicial (page.tsx)
+├── (03-gerador-de-posts)/
+├── (04-mini-agnis)/
+├── layout.tsx                   ← layout comum a todos
+└── globals.css
+lib/agnis/                       ← regra e testes da Agnis
+docs/                            ← uma pasta de documentação por projeto
+```
+
+As pastas entre parênteses são **grupos de rotas** do Next.js. Elas organizam os arquivos, mas **não entram no endereço**: `app/(04-mini-agnis)/api/agnis/route.ts` responde em `/api/agnis`. Por isso, os endereços de todos os projetos continuam os mesmos de antes da reorganização.
+
+---
+
 ## 🛠️ Mini Agnis
 
 Uma assistente para o gestor de uma equipe técnica. Ela mostra quais ordens de serviço (OS) precisam de decisão e sugere uma ação. É construída aos poucos, numa trilha de 19 passos em 5 níveis, do iniciante ao avançado.
@@ -29,8 +58,8 @@ Três regras valem em todos os níveis:
 
 - **Guia de estudo:** [.claude/skills/mini-agnis/SKILL.md](.claude/skills/mini-agnis/SKILL.md). Também é uma skill do Claude Code, carregada ao trabalhar na Agnis.
 - **Progresso visual:** [Mini Agnis em 19 passos](https://claude.ai/artifact/49rGjvye6eGAii57z2AdYD)
-- **Código:** [app/api/agnis/route.ts](app/api/agnis/route.ts)
-- **Explicação do código:** [app/api/agnis/EXPLICACAO.md](app/api/agnis/EXPLICACAO.md), atualizada a cada passo
+- **Código:** [app/(04-mini-agnis)](<app/(04-mini-agnis)>) e [lib/agnis](lib/agnis)
+- **Explicação do código:** [docs/04-mini-agnis/EXPLICACAO.md](docs/04-mini-agnis/EXPLICACAO.md), atualizada a cada passo
 
 ### Andamento
 

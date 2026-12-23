@@ -187,7 +187,7 @@ GEMINI_API_KEY=sua_chave_aqui
 
 ## Passo 2 — Chat simples SEM streaming (mais fácil pra começar)
 
-Crie o arquivo: `app/api/aula/gemini-raw/route.ts`
+Crie o arquivo: `app/(01-fundamentos)/api/aula/gemini-raw/route.ts`
 
 ```ts
 export async function POST(request: Request) {
