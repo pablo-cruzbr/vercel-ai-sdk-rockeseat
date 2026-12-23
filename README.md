@@ -13,6 +13,7 @@ Repositório de testes e aprendizados sobre IA aplicada com Next.js (App Router)
 
    A chave é criada em console.groq.com. Não use o prefixo `NEXT_PUBLIC_`, porque a chave deve ficar só no servidor.
 3. Rode `npm run dev` e abra http://localhost:3000
+4. Para rodar os testes: `npm test`. Eles não chamam a IA e não precisam da chave.
 
 ---
 

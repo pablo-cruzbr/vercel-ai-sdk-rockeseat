@@ -5,6 +5,7 @@ Explicação do código da Agnis, parte por parte. Este arquivo é atualizado a 
 - Guia de estudo: [.claude/skills/mini-agnis/SKILL.md](../../../.claude/skills/mini-agnis/SKILL.md)
 - Código explicado aqui:
   - [lib/agnis/osForaDoPrazo.ts](../../../lib/agnis/osForaDoPrazo.ts): os dados e a regra de prazo
+  - [lib/agnis/osForaDoPrazo.test.ts](../../../lib/agnis/osForaDoPrazo.test.ts): os testes da regra
   - [app/api/agnis/route.ts](route.ts): um cartão para cada OS atrasada
   - [app/api/agnis/atrasadas/route.ts](atrasadas/route.ts): rota de conferência da regra, sem IA
 
@@ -15,6 +16,7 @@ Explicação do código da Agnis, parte por parte. Este arquivo é atualizado a 
 | 1 | A rota manda um fato fixo para a IA e recebe `titulo` e `explicacao` com `Output.object` | `fd1297b` |
 | 2 | Se a IA falhar, o `catch` devolve um cartão montado pelo código (`textoPadrao`) e o campo `origem` diz quem escreveu | `db81278` |
 | 3 | O fato fixo sai. Uma lista de 6 OS fictícias passa pela função `osForaDoPrazo`, e a rota gera um cartão para cada OS atrasada | `e998046` |
+| 4 | Vitest instalado e 4 testes do `osForaDoPrazo`: atrasada, no prazo, concluída e sem técnico. Nenhum chama a IA | este passo |
 
 ### O que mudou do passo 2 para o 3
 
@@ -142,6 +144,100 @@ export function osForaDoPrazo(lista: OS[]): OS[] {
   1. passou do prazo;
   2. não está concluída (`!os.concluida`).
 - É uma **função pura**: com a mesma lista, sempre devolve o mesmo resultado, sem chamar rede nem banco. Por isso é fácil de testar.
+
+---
+
+## `lib/agnis/osForaDoPrazo.test.ts`: os testes da regra
+
+Um **teste unitário** chama uma função com uma entrada conhecida e confere a saída. O `osForaDoPrazo` é uma função pura, sem rede, sem banco e sem IA. Por isso os testes:
+
+- rodam em milissegundos (a última execução levou cerca de 200 ms);
+- não gastam tokens e não precisam da chave da Groq;
+- dão sempre o mesmo resultado.
+
+Para rodar: `npm test`.
+
+### 1. A instalação do Vitest
+
+O Vitest é o executor de testes. Ele acha os arquivos que terminam em `.test.ts`, roda cada teste e mostra quais passaram.
+
+No `package.json`:
+
+```json
+"scripts": {
+  "test": "vitest run"
+}
+```
+
+- `vitest run` roda os testes **uma vez** e termina. Sem o `run`, o Vitest fica observando os arquivos e roda de novo a cada mudança, o que é útil enquanto você escreve.
+- O `vitest` entrou nas `devDependencies`, porque só é usado no desenvolvimento e não vai para a aplicação.
+
+**Um problema na instalação:** o `npm install -D vitest` falhou com `ERESOLVE`. O projeto pedia `@types/node` `^20`, e o Vitest 5 exige 22 ou mais. Como a máquina roda o Node 24, o `@types/node` foi atualizado para `^24`, para os tipos baterem com o Node usado de verdade. Usar `--legacy-peer-deps` teria só escondido o conflito.
+
+### 2. Os imports e a OS base
+
+```ts
+import { describe, expect, it } from "vitest";
+import { osForaDoPrazo, type OS } from "./osForaDoPrazo";
+
+// Uma OS de exemplo. Cada teste muda só o que interessa.
+const base: OS = {
+  numero: 1,
+  prioridade: "alta", // prazo de 8 h
+  abertaHaHoras: 10,
+  concluida: false,
+  tecnico: "Carlos",
+};
+```
+
+- `describe` agrupa os testes, `it` é um teste, e `expect` faz a conferência.
+- O teste importa a função direto de `./osForaDoPrazo`. Não passa pela rota nem pelo Next.
+- `base` é uma OS válida e completa. Cada teste copia a base com spread (`{ ...base, ... }`) e muda **só o campo que interessa**. Assim, quem lê o teste vê na hora o que está sendo testado.
+
+### 3. Os 4 testes
+
+```ts
+describe("osForaDoPrazo", () => {
+  it("devolve a OS atrasada", () => {
+    const os = { ...base, abertaHaHoras: 10 };
+    expect(osForaDoPrazo([os])).toEqual([os]);
+  });
+
+  it("ignora a OS no prazo", () => {
+    const os = { ...base, abertaHaHoras: 8 };
+    expect(osForaDoPrazo([os])).toEqual([]);
+  });
+
+  it("ignora a OS concluída, mesmo com muitas horas", () => {
+    const os = { ...base, abertaHaHoras: 40, concluida: true };
+    expect(osForaDoPrazo([os])).toEqual([]);
+  });
+
+  it("devolve a OS atrasada sem técnico", () => {
+    const os = { ...base, abertaHaHoras: 10, tecnico: null };
+    expect(osForaDoPrazo([os])).toEqual([os]);
+  });
+});
+```
+
+| Teste | Entrada | Esperado | O que garante |
+| --- | --- | --- | --- |
+| atrasada | alta, 10 h | `[os]` | Passou de 8 h, então aparece. |
+| no prazo | alta, **8 h** | `[]` | Exatamente no prazo **não** é atraso, porque a regra usa `>`. É o caso de borda, o que mais pega erro. |
+| concluída | alta, 40 h, concluída | `[]` | Bem além do prazo, mas concluída. Fica claro que é o `concluida` que tira a OS da lista. |
+| sem técnico | alta, 10 h, `tecnico: null` | `[os]` | A função não olha o técnico. A OS sem responsável é a que mais precisa de decisão, então tem de aparecer. |
+
+- `toEqual` compara o **conteúdo** das listas, item por item. `toBe` compararia se é o mesmo objeto na memória, o que não serve aqui.
+- O teste "sem técnico" protege contra uma mudança futura. Se alguém escrever `os.tecnico &&` no filtro achando que está protegendo o código, este teste falha e avisa.
+
+### 4. A prova de que os testes funcionam
+
+Um teste que nunca falha não protege nada. Por isso, o prazo da `alta` foi trocado de propósito para `100`:
+
+- **2 testes falharam**: "devolve a OS atrasada" e "devolve a OS atrasada sem técnico". Com 10 h e prazo de 100 h, as duas deixam de estar atrasadas.
+- Com o prazo de volta em `8`, os 4 passaram de novo.
+
+Isso mostra que os testes dependem de verdade da regra.
 
 ---
 
