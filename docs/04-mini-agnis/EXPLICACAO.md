@@ -9,6 +9,7 @@ Explicação do código da Agnis, parte por parte. Este arquivo é atualizado a 
   - [app/(04-mini-agnis)/api/agnis/route.ts](<../../app/(04-mini-agnis)/api/agnis/route.ts>): um cartão para cada OS atrasada
   - [app/(04-mini-agnis)/api/agnis/atrasadas/route.ts](<../../app/(04-mini-agnis)/api/agnis/atrasadas/route.ts>): rota de conferência da regra, sem IA
   - [app/(04-mini-agnis)/agnis/page.tsx](<../../app/(04-mini-agnis)/agnis/page.tsx>): a página `/agnis`, que mostra os cartões
+  - [app/(04-mini-agnis)/agnis/botoesDecisao.tsx](<../../app/(04-mini-agnis)/agnis/botoesDecisao.tsx>): os botões "Aprovar" e "Ignorar" de cada cartão
 
 ### Onde fica cada arquivo
 
@@ -27,7 +28,8 @@ A regra de prazo fica em `lib/agnis/` porque não é rota nem página: é códig
 | 3 | O fato fixo sai. Uma lista de 6 OS fictícias passa pela função `osForaDoPrazo`, e a rota gera um cartão para cada OS atrasada | `e998046` |
 | 4 | Vitest instalado e 4 testes do `osForaDoPrazo`: atrasada, no prazo, concluída e sem técnico. Nenhum chama a IA | `1cbabc6` |
 | — | Reorganização: cada projeto do repositório ganhou a sua pasta, e a Agnis foi para `app/(04-mini-agnis)/`. Os endereços não mudaram | `7887c4f` |
-| 5 | Página `/agnis` com um cartão para cada OS atrasada e os estados de carregando, erro e vazio | este passo |
+| 5 | Página `/agnis` com um cartão para cada OS atrasada e os estados de carregando, erro e vazio | `50eab86` |
+| 6 | Botões "Aprovar" e "Ignorar" em cada cartão. Depois da decisão, os botões somem e o cartão mostra o resultado | este passo |
 
 ### O que mudou do passo 2 para o 3
 
@@ -52,7 +54,7 @@ Desde o passo 3, o `/api/agnis` junta código de verdade e LLM, e cada um faz um
 | Escrever o texto do cartão | **LLM** | `gerarCartao`, com `generateText` |
 | Conferir o formato do texto | código (Zod) | `cartaoSchema` com `Output.object` |
 | Escrever o texto se a LLM falhar | código | `textoPadrao` |
-| Aprovar ou ignorar | pessoa | ainda não existe, é o passo 6 |
+| Aprovar ou ignorar | pessoa | `BotoesDecisao`, na página `/agnis` |
 
 A LLM aparece **uma vez**, no meio do caminho, e só para redigir. Tudo antes dela (os fatos) e tudo em volta dela (formato e plano B) é código.
 
@@ -401,7 +403,7 @@ Três linhas, uma para cada papel da regra 1 da Agnis:
 
 1. **O código encontra os fatos:** `osForaDoPrazo` escolhe as OS atrasadas, e `.map(montarFato)` transforma cada uma em fato.
 2. **A IA escreve:** `fatos.map(gerarCartao)` cria uma chamada para cada fato.
-3. **A rota responde** com a lista de cartões. A pessoa decide depois, nos botões do passo 6.
+3. **A rota responde** com a lista de cartões. A pessoa decide depois, nos botões "Aprovar" e "Ignorar" da página.
 
 Sobre o `Promise.all`:
 
@@ -515,12 +517,14 @@ Cada `if` encerra a função com uma tela diferente. Depois deles, o TypeScript 
         OS {item.fato.numeroOS} · {item.fato.horasDeAtraso} h de atraso ·{" "}
         {item.origem === "ia" ? "escrito pela IA" : "texto padrão"}
       </p>
+      <BotoesDecisao />
     </article>
   ))}
 </main>
 ```
 
 - `itens.map` transforma cada item em um `<article>`, que é o cartão.
+- `<BotoesDecisao />`, no fim de cada cartão, é o componente dos botões, explicado na próxima seção. Ele é importado no topo com `import { BotoesDecisao } from "./botoesDecisao";`.
 - `key={item.fato.numeroOS}` dá a cada cartão um identificador estável. O React usa isso para saber qual cartão é qual quando a lista muda. O índice da lista não serviria, porque muda quando um item sai.
 - A linha pequena no rodapé mostra **os números vindos do fato**, e não do texto da IA. Mesmo que a IA escrevesse um número errado na explicação, o número certo estaria logo abaixo. É a regra 2 aparecendo na tela.
 - "escrito pela IA" ou "texto padrão" deixa o gestor saber quem escreveu o aviso.
@@ -543,6 +547,112 @@ fetch("/api/agnis") → o servidor chama a Groq para cada OS atrasada
      ↓
 um cartão para a 48217 e outro para a 48218
 ```
+
+### Testes manuais dos estados de erro e vazio
+
+Os dois estados foram testados mudando o código por um instante e lendo a página no Chrome sem janela (`--headless --dump-dom`), que mostra a tela **depois** que o JavaScript roda. As mudanças foram desfeitas em seguida.
+
+| Teste | Mudança temporária | O que a rota devolveu | O que a página mostrou |
+| --- | --- | --- | --- |
+| Erro | `fetch("/api/agnis-errado")` na página | HTTP 404 | "Não foi possível carregar os avisos. Tente de novo." |
+| Vazio | `osForaDoPrazo([])` na rota | HTTP 200 com `[]` | "Nenhuma OS atrasada. Tudo no prazo." |
+
+- No teste de erro, quem transformou o 404 em erro foi o `if (!resposta.ok)`. Sem essa linha, a página tentaria ler a resposta do 404 como lista de cartões.
+- No teste de vazio, a rota **não** falhou: respondeu 200 com uma lista vazia. A página separou "chegou vazio" de "ainda carregando" graças ao `null` inicial.
+
+---
+
+## `app/(04-mini-agnis)/agnis/botoesDecisao.tsx`: a pessoa decide
+
+É aqui que entra a terceira parte da regra 1: **uma pessoa decide**. A IA só escreveu o aviso. Quem aprova ou ignora é o gestor.
+
+```tsx
+"use client";
+
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+
+type Estado = "pendente" | "aprovado" | "ignorado";
+
+export function BotoesDecisao() {
+  const [estado, setEstado] = useState<Estado>("pendente");
+
+  if (estado !== "pendente") {
+    return (
+      <p className="mt-3 text-sm font-semibold">
+        {estado === "aprovado" ? "Aprovado" : "Ignorado"}
+      </p>
+    );
+  }
+
+  return (
+    <div className="mt-3 flex gap-2">
+      <Button onClick={() => setEstado("aprovado")}>Aprovar</Button>
+      <Button variant="outline" onClick={() => setEstado("ignorado")}>
+        Ignorar
+      </Button>
+    </div>
+  );
+}
+```
+
+### 1. O tipo `Estado`
+
+```tsx
+type Estado = "pendente" | "aprovado" | "ignorado";
+```
+
+Os três momentos possíveis de um cartão. Com a união de textos, o TypeScript recusa qualquer outro valor: `setEstado("aprovad")`, com erro de digitação, dá erro no editor.
+
+### 2. O estado começa em `"pendente"`
+
+```tsx
+const [estado, setEstado] = useState<Estado>("pendente");
+```
+
+- Todo cartão nasce sem decisão.
+- **Cada `<BotoesDecisao />` tem o próprio `useState`.** A página desenha um componente por cartão, então cada um guarda a sua decisão. Aprovar a 48217 não muda a 48218.
+- É por isso que a `key={item.fato.numeroOS}` do cartão importa: ela garante que o React ligue cada decisão à OS certa, mesmo se a lista mudar de ordem.
+
+### 3. Depois da decisão, os botões somem
+
+```tsx
+if (estado !== "pendente") {
+  return <p ...>{estado === "aprovado" ? "Aprovado" : "Ignorado"}</p>;
+}
+```
+
+- `!==` quer dizer "diferente de". Se o estado não é `"pendente"`, só pode ser `"aprovado"` ou `"ignorado"`: a pessoa já decidiu.
+- Daria para escrever `estado === "aprovado" || estado === "ignorado"`, mas `!== "pendente"` é mais curto e continua certo se um dia surgir outro estado de decisão.
+- Como os botões **somem**, não dá para clicar duas vezes. É o critério do passo 6: o cartão não aceita um segundo clique.
+
+### 4. Os botões
+
+```tsx
+<Button onClick={() => setEstado("aprovado")}>Aprovar</Button>
+<Button variant="outline" onClick={() => setEstado("ignorado")}>Ignorar</Button>
+```
+
+- `Button` é o botão do projeto, em `components/ui/button.tsx`, gerado pelo shadcn.
+- `onClick={() => setEstado(...)}` passa uma **função** que o React chama no clique. Escrever `onClick={setEstado("aprovado")}`, sem a seta, chamaria o `setEstado` na hora de desenhar, e não no clique.
+- `variant="outline"` deixa o Ignorar só com a borda. O Aprovar continua sendo o destaque.
+
+### O ciclo de um clique
+
+```
+estado = "pendente"  →  mostra [Aprovar] [Ignorar]
+        ↓ clique em Aprovar
+setEstado("aprovado")  →  o React desenha o componente de novo
+        ↓
+estado !== "pendente" é verdadeiro  →  mostra "Aprovado"
+```
+
+### O que ainda falta
+
+A decisão vive **só na memória do navegador**. Ao recarregar a página, todos os cartões voltam para "pendente", e ninguém fica sabendo quem aprovou o quê. Isso é resolvido no Nível 3:
+
+- **Passo 7:** salvar a decisão e a auditoria no banco.
+- **Passo 8:** só o gestor pode aprovar, conferido no servidor. Esconder o botão na tela não basta.
 
 ---
 

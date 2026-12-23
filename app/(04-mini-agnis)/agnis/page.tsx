@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BotoesDecisao } from "./botoesDecisao";
 
 type Item = {
   fato: { numeroOS: number; horasDeAtraso: number };
@@ -49,6 +50,7 @@ export default function AgnisPage() {
             OS {item.fato.numeroOS} · {item.fato.horasDeAtraso} h de atraso ·{" "}
             {item.origem === "ia" ? "escrito pela IA" : "texto padrão"}
           </p>
+          <BotoesDecisao />
         </article>
       ))}
     </main>
