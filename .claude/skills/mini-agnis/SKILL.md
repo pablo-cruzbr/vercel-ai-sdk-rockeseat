@@ -46,7 +46,7 @@ Sou dev full stack (TypeScript, React, Next.js, Node, PostgreSQL). Já pratiquei
 
 ## Passo atual
 
-**Nível 1, passo 2.** O código dos passos 1 e 2 está pronto. Faltam o teste com a chave da Groq errada e as perguntas dos dois passos. Atualize esta linha ao avançar.
+**Nível 2, passo 3.** O código dos passos 1, 2 e 3 está pronto. Faltam o teste com a chave da Groq errada e as perguntas dos passos 1, 2 e 3. Atualize esta linha ao avançar.
 
 ## Níveis
 

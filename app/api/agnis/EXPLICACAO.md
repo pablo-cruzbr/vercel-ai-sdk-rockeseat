@@ -3,7 +3,10 @@
 Explicação do código da Agnis, parte por parte. Este arquivo é atualizado a cada passo da trilha, para acompanhar a evolução e estudar.
 
 - Guia de estudo: [.claude/skills/mini-agnis/SKILL.md](../../../.claude/skills/mini-agnis/SKILL.md)
-- Código explicado aqui: [route.ts](route.ts)
+- Código explicado aqui:
+  - [lib/agnis/osForaDoPrazo.ts](../../../lib/agnis/osForaDoPrazo.ts): os dados e a regra de prazo
+  - [app/api/agnis/route.ts](route.ts): um cartão para cada OS atrasada
+  - [app/api/agnis/atrasadas/route.ts](atrasadas/route.ts): rota de conferência da regra, sem IA
 
 ## Evolução
 
@@ -11,10 +14,117 @@ Explicação do código da Agnis, parte por parte. Este arquivo é atualizado a 
 | --- | --- | --- |
 | 1 | A rota manda um fato fixo para a IA e recebe `titulo` e `explicacao` com `Output.object` | `fd1297b` |
 | 2 | Se a IA falhar, o `catch` devolve um cartão montado pelo código (`textoPadrao`) e o campo `origem` diz quem escreveu | `db81278` |
+| 3 | O fato fixo sai. Uma lista de 6 OS fictícias passa pela função `osForaDoPrazo`, e a rota gera um cartão para cada OS atrasada | este passo |
+
+### O que mudou do passo 2 para o 3
+
+| Antes | Depois |
+| --- | --- |
+| Um `fato` escrito à mão, com `horasDeAtraso: 26` digitado | O fato é calculado: `abertaHaHoras - PRAZO_EM_HORAS[prioridade]` |
+| A rota devolvia **um** cartão | A rota devolve uma **lista** de cartões, um por OS atrasada |
+| Tudo no `GET` | Dividido em funções: `montarFato`, `textoPadrao`, `gerarCartao` e `GET` |
+| Os dados ficavam na rota | Os dados e a regra foram para `lib/agnis/`, fora da pasta de rotas |
 
 ---
 
-## `route.ts`, parte por parte
+## `lib/agnis/osForaDoPrazo.ts`: os dados e a regra
+
+Este arquivo não sabe nada de IA nem de HTTP. É só TypeScript puro, e por isso dá para testar sem a Groq (passo 4).
+
+Ele fica em `lib/` porque mais de uma rota usa o mesmo código: `/api/agnis` e `/api/agnis/atrasadas`. O `@/` do import é um atalho para a raiz do projeto, configurado no `tsconfig.json`.
+
+### 1. Os tipos
+
+```ts
+export type Prioridade = "alta" | "media" | "baixa" | "baixa";
+
+export type OS = {
+  numero: number;
+  prioridade: Prioridade;
+  abertaHaHoras: number;
+  concluida: boolean;
+  tecnico: string | null;
+};
+```
+
+- `Prioridade` é uma **união de textos**: só esses três valores são aceitos. Escrever `"urgente"` dá erro no editor, antes de rodar.
+- O `"baixa"` aparece duas vezes. Não quebra nada, porque o TypeScript junta valores repetidos, mas pode ser apagado.
+- `tecnico: string | null` diz que uma OS pode não ter técnico. O `null` obriga o código a tratar esse caso.
+
+### 2. A tabela de prazos
+
+```ts
+export const PRAZO_EM_HORAS: Record<Prioridade, number> = {
+  alta: 8,
+  media: 24,
+  baixa: 72,
+};
+```
+
+- `Record<Prioridade, number>` significa "um objeto com uma chave para **cada** prioridade, e cada valor é um número".
+- Se você criar uma prioridade nova no tipo e esquecer de colocar o prazo dela aqui, o TypeScript avisa.
+- É uma **regra de negócio**: fica no código, em um só lugar. A IA nunca decide o prazo.
+
+### 3. A lista de OS
+
+```ts
+export const ordens: OS[] = [
+  { numero: 48217, prioridade: "alta",  abertaHaHoras: 34, concluida: false, tecnico: "Carlos" },
+  { numero: 48218, prioridade: "media", abertaHaHoras: 30, concluida: false, tecnico: null },
+  // ...mais 4
+];
+```
+
+As 6 OS foram escolhidas para cobrir todos os casos da regra:
+
+| OS | Prioridade | Aberta há | Prazo | Situação |
+| --- | --- | --- | --- | --- |
+| 48217 | alta | 34 h | 8 h | **atrasada** (26 h) |
+| 48218 | média | 30 h | 24 h | **atrasada** (6 h), sem técnico |
+| 48219 | média | 24 h | 24 h | no prazo (exatamente no limite) |
+| 48220 | baixa | 50 h | 72 h | no prazo |
+| 48221 | alta | 40 h | 8 h | passou do prazo, mas está **concluída** |
+| 48222 | alta | 3 h | 8 h | no prazo |
+
+A 48219 é o caso de borda: com 24 h e prazo de 24 h, ela **não** está atrasada, porque a comparação usa `>` e não `>=`.
+
+### 4. A regra `osForaDoPrazo`
+
+```ts
+export function osForaDoPrazo(lista: OS[]): OS[] {
+  return lista.filter((os) => {
+    return os.abertaHaHoras > PRAZO_EM_HORAS[os.prioridade] && !os.concluida;
+  });
+}
+```
+
+- `filter` percorre a lista e mantém só as OS em que a função devolve `true`.
+- `PRAZO_EM_HORAS[os.prioridade]` busca o prazo certo para cada OS: 8, 24 ou 72.
+- Uma OS só está atrasada se as **duas** condições forem verdadeiras:
+  1. passou do prazo;
+  2. não está concluída (`!os.concluida`).
+- É uma **função pura**: com a mesma lista, sempre devolve o mesmo resultado, sem chamar rede nem banco. Por isso é fácil de testar.
+
+---
+
+## `app/api/agnis/atrasadas/route.ts`: conferir a regra
+
+```ts
+import { ordens, osForaDoPrazo } from "@/lib/agnis/osForaDoPrazo";
+
+export async function GET() {
+  return Response.json({ ordens, atrasadas: osForaDoPrazo(ordens) });
+}
+```
+
+- Responde a `GET /api/agnis/atrasadas`, porque a pasta é `agnis/atrasadas/`.
+- Devolve a lista completa e as atrasadas, lado a lado, para comparar com os olhos.
+- **Não chama a IA.** Serve para conferir que a regra está certa antes de gastar tokens.
+- Resposta atual: `atrasadas` traz só a 48217 e a 48218.
+
+---
+
+## `app/api/agnis/route.ts`, parte por parte
 
 ### 1. Imports
 
@@ -22,16 +132,14 @@ Explicação do código da Agnis, parte por parte. Este arquivo é atualizado a 
 import { createGroq } from "@ai-sdk/groq";
 import { generateText, Output } from "ai";
 import { z } from "zod";
+import { ordens, osForaDoPrazo, PRAZO_EM_HORAS, type OS } from "@/lib/agnis/osForaDoPrazo";
 ```
 
-Cada import traz uma ferramenta:
-
-- **`createGroq`**: cria a ligação com a Groq, a empresa que roda o modelo de IA. Vem do pacote `@ai-sdk/groq`.
-- **`generateText`**: a função do AI SDK que manda o pedido para o modelo e espera a resposta inteira.
-- **`Output`**: diz ao `generateText` em que formato a resposta deve vir. Sem ele, a resposta seria só um texto solto.
-- **`z`**: o Zod, a biblioteca que descreve o formato de um objeto, por exemplo "tem `titulo` e é texto".
-
-O AI SDK funciona igual com vários provedores. Só a linha do `createGroq` é específica da Groq. Para trocar de provedor, você troca essa linha e o nome do modelo.
+- **`createGroq`**: cria a ligação com a Groq, a empresa que roda o modelo de IA.
+- **`generateText`**: manda o pedido para o modelo e espera a resposta inteira.
+- **`Output`**: diz em que formato a resposta deve vir. Sem ele, a resposta seria só um texto solto.
+- **`z`**: o Zod, que descreve o formato de um objeto.
+- **A linha nova** traz os dados e a regra de `lib/agnis`. O `type OS` importa só o tipo: ele some depois da compilação e não vira código JavaScript.
 
 ### 2. Conexão com a Groq
 
@@ -40,70 +148,68 @@ const groq = createGroq({ apiKey: process.env.GROQ_API_KEY });
 ```
 
 - Lê a chave do `.env.local` e guarda em `groq` uma função que cria modelos: `groq("nome-do-modelo")`.
-- **`process.env` só existe no servidor.** Este arquivo é uma rota de API e roda no servidor, então a chave nunca chega ao navegador.
+- **`process.env` só existe no servidor.** A chave nunca chega ao navegador.
 - O `.env.local` precisa ficar na **raiz do projeto**, ao lado do `package.json`. Um arquivo dentro de `app/` é ignorado pelo Next.
-- Se a chave estiver vazia, nada quebra nesta linha. O erro (`Groq API key is missing`) só aparece quando a chamada para a Groq acontece, na parte 5.
+- Se a chave estiver vazia, nada quebra nesta linha. O erro só aparece quando a chamada acontece, dentro de `gerarCartao`.
 
-### 3. O fato
-
-```ts
-const fato = {
-  numeroOS: 48217,
-  horasDeAtraso: 26,
-  tecnicoAtual: { nome: "Carlos", osAbertas: 9 },
-  tecnicoSugerido: { nome: "Ana", osAbertas: 2 },
-};
-```
-
-- É a **verdade** sobre a situação: a OS 48217 está 26 horas atrasada, Carlos tem 9 OS abertas e Ana tem 2.
-- Por enquanto os valores estão escritos à mão e são fictícios. No Nível 2, a função `osForaDoPrazo` vai calcular isso a partir de uma lista de OS. No Nível 3, os dados virão do banco.
-- **Regra 1 da Agnis:** quem descobre o fato é o código, e a IA nunca decide se uma OS está atrasada. Ela só recebe o fato pronto.
-
-### 4. Schema, tipo e plano B
-
-#### O schema
+### 3. Schema e tipo do cartão
 
 ```ts
 const cartaoSchema = z.object({
   titulo: z.string(),
   explicacao: z.string(),
 });
-```
 
-É o **contrato** da resposta: um objeto com `titulo` e `explicacao`, os dois de texto. O schema tem dois usos:
-
-1. **Instrução para o modelo.** O AI SDK transforma o schema em JSON Schema e o envia junto com o pedido, então o modelo sabe que formato deve devolver.
-2. **Fiscal da resposta.** Quando a resposta chega, o AI SDK confere se ela segue o schema.
-
-#### O tipo
-
-```ts
 type Cartao = z.infer<typeof cartaoSchema>;
 ```
 
-O `z.infer` gera um tipo TypeScript a partir do schema. É o mesmo que escrever `{ titulo: string; explicacao: string }` à mão, com uma vantagem: se você acrescentar um campo no schema, o tipo muda junto. Uma única fonte de verdade.
+O schema é o **contrato** da resposta e tem dois usos:
 
-#### O plano B
+1. **Instrução para o modelo.** O AI SDK transforma o schema em JSON Schema e o envia junto com o pedido.
+2. **Fiscal da resposta.** Quando a resposta chega, o AI SDK confere se ela segue o schema.
+
+O `z.infer` gera o tipo TypeScript `{ titulo: string; explicacao: string }` a partir do schema. Se o schema mudar, o tipo muda junto.
+
+### 4. `montarFato`: o código calcula os fatos
 
 ```ts
-function textoPadrao(dados: typeof fato): Cartao {
-  const { tecnicoAtual, tecnicoSugerido } = dados;
+function montarFato(os: OS) {
   return {
-    titulo: `OS ${dados.numeroOS} está ${dados.horasDeAtraso} h atrasada`,
-    explicacao: `${tecnicoAtual.nome} tem ${tecnicoAtual.osAbertas} OS abertas. ${tecnicoSugerido.nome} tem ${tecnicoSugerido.osAbertas}.`,
+    numeroOS: os.numero,
+    prioridade: os.prioridade,
+    horasDeAtraso: os.abertaHaHoras - PRAZO_EM_HORAS[os.prioridade],
+    tecnico: os.tecnico ?? "sem técnico",
+  };
+}
+
+type Fato = ReturnType<typeof montarFato>;
+```
+
+- Transforma uma `OS` crua no **fato** que a IA vai receber. Só vai para a IA o que ela precisa para escrever.
+- **`horasDeAtraso` é calculado pelo código**: 34 − 8 = 26. No passo 1 esse número era digitado à mão. Agora vem da conta, e é a regra 2 da Agnis aplicada: nenhum número vem da IA.
+- `os.tecnico ?? "sem técnico"`: o `??` usa o texto da direita quando o valor da esquerda é `null` ou `undefined`.
+- `ReturnType<typeof montarFato>` cria o tipo `Fato` a partir do que a função devolve. Não é preciso escrever o tipo à mão.
+
+### 5. `textoPadrao`: o plano B
+
+```ts
+function textoPadrao(fato: Fato): Cartao {
+  return {
+    titulo: `OS ${fato.numeroOS} está ${fato.horasDeAtraso} h atrasada`,
+    explicacao: `Prioridade ${fato.prioridade}. Técnico: ${fato.tecnico}.`,
   };
 }
 ```
 
-- Monta o cartão **só com código**, usando template strings: `OS 48217 está 26 h atrasada`.
-- O retorno é do tipo `Cartao`, então o plano B tem exatamente o mesmo formato da resposta da IA. Quem consome a rota, como a futura tela, não precisa tratar os dois casos de forma diferente.
-- `typeof fato` usa o formato da constante `fato` como tipo do parâmetro. Funciona agora, enquanto o fato é fixo. Quando os fatos vierem de uma lista, vale criar um `type Fato` próprio.
-- **Regras 2 e 3 da Agnis:** este texto nunca erra um número, porque cada número sai direto dos dados. E ele garante que o sistema funciona sem a IA.
+- Monta o cartão **só com código**, usando template strings.
+- Agora recebe um `Fato` como parâmetro, e não a constante fixa do passo 2. Funciona para qualquer OS.
+- O retorno é do tipo `Cartao`, o mesmo formato da resposta da IA. Quem consome a rota não precisa tratar os dois casos de forma diferente.
+- **Regras 2 e 3 da Agnis:** este texto nunca erra um número e garante que o sistema funciona sem a IA.
 
-### 5. A chamada para a IA
+### 6. `gerarCartao`: a IA escreve um cartão
 
 ```ts
-export async function GET() {
+async function gerarCartao(fato: Fato) {
   try {
     const { output } = await generateText({
       model: groq("openai/gpt-oss-120b"),
@@ -113,50 +219,51 @@ export async function GET() {
         "Use só os dados recebidos e não invente números.",
       prompt: JSON.stringify(fato),
     });
-
-    return Response.json({ fato, cartao: output, origem: "ia" });
-```
-
-#### `export async function GET()`
-
-No App Router do Next.js, o nome da função exportada define o método HTTP. Este arquivo fica em `app/api/agnis/route.ts`, então a função responde a `GET /api/agnis`. É `async` porque espera a resposta da Groq, que chega pela rede.
-
-#### O que vai dentro de `generateText`
-
-| Campo | O que faz |
-| --- | --- |
-| `model: groq("openai/gpt-oss-120b")` | Escolhe o modelo que a Groq vai rodar. |
-| `output: Output.object({ schema })` | Pede uma resposta em JSON no formato do schema, e não um texto livre. |
-| `system` | Instruções fixas: o papel da IA e as regras dela. Funciona como o "regulamento" que vale em toda chamada. |
-| `prompt: JSON.stringify(fato)` | O conteúdo desta chamada: o fato transformado em texto JSON, porque o modelo só lê texto. |
-
-#### O que volta
-
-- `generateText` devolve um objeto com várias informações, como `text`, `usage` (tokens gastos) e `output`. A desestruturação `{ output }` pega só o objeto já conferido pelo schema.
-- `output` já tem o tipo `{ titulo: string; explicacao: string }`, sem precisar de `any` nem de conversão.
-- A resposta da rota leva três campos:
-  - `fato`: para comparar o texto com os dados.
-  - `cartao`: o texto escrito.
-  - `origem: "ia"`: diz que quem escreveu foi o modelo.
-
-#### Um ponto fraco que ainda existe
-
-A frase "não invente números" no `system` é um **pedido**, não uma garantia. O modelo pode obedecer ou não, e nada no código confere os números do texto. Isso fica para o passo 10, com os evals.
-
-### 6. O `catch`
-
-```ts
+    return { fato, cartao: output, origem: "ia" };
   } catch (error) {
     console.error(error);
-    return Response.json({ fato, cartao: textoPadrao(fato), origem: "texto-padrao" });
+    return { fato, cartao: textoPadrao(fato), origem: "texto-padrao" };
   }
 }
 ```
 
-- Se **qualquer coisa** dentro do `try` falhar, o código pula para cá.
-- `console.error(error)`: o erro aparece no terminal do `npm run dev`, para você, e não para o usuário.
-- A rota devolve o cartão do plano B com `origem: "texto-padrao"`. Para quem chama, a resposta tem o mesmo formato. Só o campo `origem` mostra o que aconteceu.
-- Não há `status` na resposta, então ela sai com **HTTP 200**: para o usuário, o sistema funcionou.
+No passo 2, este código ficava dentro do `GET`. Agora é uma função que cuida de **um** fato. A grande diferença é que ela devolve um objeto comum, e não um `Response`, porque quem monta a resposta HTTP passou a ser o `GET`.
+
+O que vai dentro de `generateText`:
+
+| Campo | O que faz |
+| --- | --- |
+| `model` | Escolhe o modelo que a Groq vai rodar. |
+| `output: Output.object({ schema })` | Pede uma resposta em JSON no formato do schema. |
+| `system` | Instruções fixas: o papel da IA e as regras dela. Valem em toda chamada. |
+| `prompt: JSON.stringify(fato)` | O conteúdo desta chamada: o fato em texto JSON, porque o modelo só lê texto. |
+
+O `try/catch` fica **em cada cartão**. Se a chamada de uma OS falhar, só aquele cartão cai no plano B, e os outros continuam vindo da IA.
+
+**Um ponto fraco que ainda existe:** "não invente números" no `system` é um **pedido**, não uma garantia. Nada no código confere os números do texto. Isso fica para o passo 10, com os evals.
+
+### 7. `GET`: um cartão para cada OS atrasada
+
+```ts
+export async function GET() {
+  const fatos = osForaDoPrazo(ordens).map(montarFato);
+  const cartoes = await Promise.all(fatos.map(gerarCartao));
+  return Response.json(cartoes);
+}
+```
+
+Três linhas, uma para cada papel da regra 1 da Agnis:
+
+1. **O código encontra os fatos:** `osForaDoPrazo` escolhe as OS atrasadas, e `.map(montarFato)` transforma cada uma em fato.
+2. **A IA escreve:** `fatos.map(gerarCartao)` cria uma chamada para cada fato.
+3. **A rota responde** com a lista de cartões. A pessoa decide depois, nos botões do passo 6.
+
+Sobre o `Promise.all`:
+
+- `fatos.map(gerarCartao)` devolve uma lista de **promessas**, uma por OS. As chamadas para a Groq começam todas juntas.
+- `Promise.all` espera **todas** terminarem e devolve os resultados na mesma ordem dos fatos.
+- Com 2 OS, as chamadas rodam **em paralelo**: a rota leva o tempo da chamada mais lenta, e não a soma das duas.
+- O `Promise.all` falharia inteiro se uma promessa desse erro. Aqui isso não acontece, porque cada `gerarCartao` tem o próprio `try/catch` e sempre devolve um cartão.
 
 ---
 
@@ -165,35 +272,42 @@ A frase "não invente números" no `system` é um **pedido**, não uma garantia.
 ```
 Insomnia → GET /api/agnis
    ↓
-monta o fato (código)
+ordens (6 OS fictícias)
    ↓
-generateText → Groq → modelo escreve o JSON
+osForaDoPrazo → 48217 e 48218        (código: regra de prazo)
    ↓
-AI SDK confere o JSON com o cartaoSchema
+montarFato → horasDeAtraso 26 e 6    (código: faz a conta)
    ↓
- deu certo? ── sim → { fato, cartao da IA, origem: "ia" }
-     │
-     não (sem chave, rede, modelo fora do ar, JSON fora do formato)
-     ↓
-catch → { fato, cartao do textoPadrao, origem: "texto-padrao" }
+Promise.all: gerarCartao para cada fato, em paralelo
+   ├── 48217 → Groq → JSON conferido pelo schema → origem "ia"
+   └── 48218 → Groq → falhou? → textoPadrao → origem "texto-padrao"
+   ↓
+[ cartão da 48217, cartão da 48218 ]
 ```
 
 ## Exemplo de resposta
 
+`GET /api/agnis`:
+
 ```json
-{
-  "fato": {
-    "numeroOS": 48217,
-    "horasDeAtraso": 26,
-    "tecnicoAtual": { "nome": "Carlos", "osAbertas": 9 },
-    "tecnicoSugerido": { "nome": "Ana", "osAbertas": 2 }
+[
+  {
+    "fato": { "numeroOS": 48217, "prioridade": "alta", "horasDeAtraso": 26, "tecnico": "Carlos" },
+    "cartao": {
+      "titulo": "OS 48217 - Atraso de 26h",
+      "explicacao": "Prioridade alta. Técnico Carlos com 26 horas de atraso."
+    },
+    "origem": "ia"
   },
-  "cartao": {
-    "titulo": "Reatribuição da OS 48217",
-    "explicacao": "OS 48217 possui 26h de atraso. O técnico atual, Carlos, tem 9 OS abertas; recomenda-se transferir para Ana, que tem apenas 2 OS abertas."
-  },
-  "origem": "ia"
-}
+  {
+    "fato": { "numeroOS": 48218, "prioridade": "media", "horasDeAtraso": 6, "tecnico": "sem técnico" },
+    "cartao": {
+      "titulo": "OS 48218 atrasada",
+      "explicacao": "A ordem de serviço 48218 está com prioridade média, apresenta 6 horas de atraso e ainda não possui técnico designado."
+    },
+    "origem": "ia"
+  }
+]
 ```
 
 ## Melhorias anotadas para depois
@@ -202,3 +316,4 @@ catch → { fato, cartao do textoPadrao, origem: "texto-padrao" }
 - `maxRetries: 0` ou `1`, para o plano B responder mais rápido quando a chave está errada.
 - `.describe()` nos campos do schema, para orientar melhor o modelo.
 - O texto padrão mostra os fatos, mas ainda não sugere uma ação.
+- `origem` sai com o tipo `string`. Com `origem: "ia" as const`, a tela do passo 5 saberia que só existem dois valores possíveis.

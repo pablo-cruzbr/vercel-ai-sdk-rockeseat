@@ -36,21 +36,24 @@ Três regras valem em todos os níveis:
 | Nível | O que entra | Situação |
 | --- | --- | --- |
 | 1. Iniciante | Cartão escrito pela IA, com texto padrão se ela falhar | Em andamento |
-| 2. Básico | Regra de prazo, testes, tela e botões Aprovar e Ignorar | A fazer |
+| 2. Básico | Regra de prazo, testes, tela e botões Aprovar e Ignorar | Em andamento |
 | 3. Intermediário | Banco, permissão, fila e evals no CI | A fazer |
 | 4. Intermediário+ | LangSmith, chat com ferramentas e limite de uso | A fazer |
 | 5. Avançado | RAG com pgvector, Python, LangGraph e nuvem | A fazer |
 
 ### Testar a rota
 
-`GET http://localhost:3000/api/agnis` devolve um cartão montado a partir de um fato fixo e fictício:
+- `GET http://localhost:3000/api/agnis/atrasadas` mostra a lista de 6 OS fictícias e quais estão atrasadas. Não usa IA.
+- `GET http://localhost:3000/api/agnis` devolve um cartão para cada OS atrasada:
 
 ```json
-{
-  "fato": { "numeroOS": 48217, "horasDeAtraso": 26, "...": "..." },
-  "cartao": { "titulo": "...", "explicacao": "..." },
-  "origem": "ia"
-}
+[
+  {
+    "fato": { "numeroOS": 48217, "prioridade": "alta", "horasDeAtraso": 26, "tecnico": "Carlos" },
+    "cartao": { "titulo": "...", "explicacao": "..." },
+    "origem": "ia"
+  }
+]
 ```
 
 - `origem: "ia"`: o texto foi escrito pelo modelo, com `generateText` e `Output.object`.
