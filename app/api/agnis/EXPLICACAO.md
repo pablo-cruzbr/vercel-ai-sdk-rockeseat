@@ -14,7 +14,7 @@ Explicação do código da Agnis, parte por parte. Este arquivo é atualizado a 
 | --- | --- | --- |
 | 1 | A rota manda um fato fixo para a IA e recebe `titulo` e `explicacao` com `Output.object` | `fd1297b` |
 | 2 | Se a IA falhar, o `catch` devolve um cartão montado pelo código (`textoPadrao`) e o campo `origem` diz quem escreveu | `db81278` |
-| 3 | O fato fixo sai. Uma lista de 6 OS fictícias passa pela função `osForaDoPrazo`, e a rota gera um cartão para cada OS atrasada | este passo |
+| 3 | O fato fixo sai. Uma lista de 6 OS fictícias passa pela função `osForaDoPrazo`, e a rota gera um cartão para cada OS atrasada | `e998046` |
 
 ### O que mudou do passo 2 para o 3
 
@@ -24,6 +24,44 @@ Explicação do código da Agnis, parte por parte. Este arquivo é atualizado a 
 | A rota devolvia **um** cartão | A rota devolve uma **lista** de cartões, um por OS atrasada |
 | Tudo no `GET` | Dividido em funções: `montarFato`, `textoPadrao`, `gerarCartao` e `GET` |
 | Os dados ficavam na rota | Os dados e a regra foram para `lib/agnis/`, fora da pasta de rotas |
+
+---
+
+## Código e LLM: quem faz o quê
+
+Desde o passo 3, o `/api/agnis` junta código de verdade e LLM, e cada um faz uma parte diferente.
+
+| Parte | Quem faz | Onde |
+| --- | --- | --- |
+| Guardar as OS | código | `ordens` em `lib/agnis/osForaDoPrazo.ts` |
+| Decidir quais estão atrasadas | código | `osForaDoPrazo` |
+| Calcular as horas de atraso | código | `montarFato` (34 − 8 = 26) |
+| Escrever o texto do cartão | **LLM** | `gerarCartao`, com `generateText` |
+| Conferir o formato do texto | código (Zod) | `cartaoSchema` com `Output.object` |
+| Escrever o texto se a LLM falhar | código | `textoPadrao` |
+| Aprovar ou ignorar | pessoa | ainda não existe, é o passo 6 |
+
+A LLM aparece **uma vez**, no meio do caminho, e só para redigir. Tudo antes dela (os fatos) e tudo em volta dela (formato e plano B) é código.
+
+### Por que dividir assim
+
+- **Código** é bom no que precisa dar sempre o mesmo resultado: comparar prazos, fazer contas, filtrar listas. Ele não erra uma subtração e dá para testar.
+- **A LLM** é boa no que é difícil de programar: transformar `{ horasDeAtraso: 26, tecnico: "Carlos" }` numa frase clara para um gestor.
+
+Se a LLM decidisse quais OS estão atrasadas, ela poderia errar, e cada chamada poderia dar uma resposta diferente. Assim, quem acerta os fatos é o código, e a LLM só deixa o texto legível.
+
+### O que ainda não está garantido
+
+A LLM recebe os números certos, mas **escreve** o texto livremente. Ela poderia trocar o 26 por 62, e nada no código perceberia. A frase "não invente números" no `system` é um pedido, não uma trava.
+
+Essa garantia chega em duas etapas:
+
+- **Passo 10 (evals):** um teste confere se cada número do texto existe no fato.
+- **Passo 12 (ferramentas):** o caminho se inverte, e a LLM passa a **chamar** o seu código, por exemplo `osForaDoPrazo` como ferramenta, para responder perguntas no chat. Mesmo assim, quem calcula continua sendo o código.
+
+### O padrão por trás
+
+Esse jeito de trabalhar, em que o código busca os fatos e a LLM só escreve a partir deles, é a base de quase todo produto sério com IA. O RAG, do Nível 5, é a mesma ideia: o código busca os documentos e a LLM só escreve a resposta em cima deles.
 
 ---
 
